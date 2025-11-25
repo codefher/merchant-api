@@ -1,20 +1,49 @@
 // src/services/payment.service.js
-import {
-  createPayment,
-  getPayment,
-  updatePaymentStatus
-} from '../data/payments.store.js'
+import { prisma } from '../prismaClient.js'
 
-export function createNewPayment({ amount, currency }) {
-  // Aquí podrías llamar a la API real del proveedor si existiera
-  const payment = createPayment({ amount, currency })
+export async function createNewPayment({ amount, currency }) {
+  const payment = await prisma.payment.create({
+    data: {
+      amount,
+      currency,
+      status: 'PENDING',
+      externalReference: `PAY-${Date.now()}`
+    }
+  })
+
   return payment
 }
 
-export function markPaymentPaid(externalReference) {
-  // Para simplificar, externalReference == id interno
-  const payment = getPayment(externalReference)
-  if (!payment) return null
+export async function getPaymentById(id) {
+  return prisma.payment.findUnique({
+    where: { id }
+  })
+}
 
-  return updatePaymentStatus(payment.id, 'PAID')
+export async function getPaymentByExternalReference(externalReference) {
+  return prisma.payment.findUnique({
+    where: { externalReference }
+  })
+}
+
+// 👉 aquí devolvemos { payment, alreadyPaid }
+export async function markPaymentPaid(externalReference) {
+  const payment = await getPaymentByExternalReference(externalReference)
+
+  if (!payment) {
+    // no existe el pago
+    return { payment: null, alreadyPaid: false }
+  }
+
+  if (payment.status === 'PAID') {
+    // ya estaba pagado → idempotencia de negocio
+    return { payment, alreadyPaid: true }
+  }
+
+  const updated = await prisma.payment.update({
+    where: { id: payment.id },
+    data: { status: 'PAID' }
+  })
+
+  return { payment: updated, alreadyPaid: false }
 }
